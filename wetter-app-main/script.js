@@ -5,188 +5,232 @@ const track = document.getElementById("apiTrack");
 const boxes = document.querySelectorAll(".api-box");
 let currentIndex = 0;
 
-/* ============================
-   ⭐ AUTO-STANDORT BEIM START ⭐
-   ============================ */
+// AUTOMATISCHE STANDORTFUNKTION BEIM LADEN
 window.addEventListener("load", () => {
-  updateView();
-
   if (navigator.geolocation) {
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const lat = pos.coords.latitude;
-        const lon = pos.coords.longitude;
-        loadWeatherByCoords(lat, lon);
-      },
-      () => {
-        document.getElementById("result").innerText =
-          "Standort blockiert – bitte oben Ort eingeben.";
+    navigator.geolocation.getCurrentPosition(async (position) => {
+      const lat = position.coords.latitude;
+      const lon = position.coords.longitude;
+
+      try {
+        const geoRes = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}`);
+        const geoData = await geoRes.json();
+        document.getElementById("result").innerText = ` ${geoData.display_name || "Standort"} `;
+
+        const meteoRes = await fetch(
+          `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=temperature_2m,weathercode&timezone=auto`
+        );
+        const meteoData = await meteoRes.json();
+
+        if (meteoData.hourly && meteoData.hourly.temperature_2m) {
+          const hours = meteoData.hourly.time.slice(0, 24);
+          const temps = meteoData.hourly.temperature_2m.slice(0, 24);
+          const codes = meteoData.hourly.weathercode.slice(0, 24);
+          renderHourly("api1Result", hours, temps, codes);
+        } else {
+          document.getElementById("api1Result").innerText = "Keine Daten von Open-Meteo 😕";
+        }
+
+        const brightUrl = `https://api.brightsky.dev/weather?lat=${lat}&lon=${lon}&date=${new Date().toISOString().split("T")[0]}`;
+        const brightRes = await fetch(brightUrl);
+        const brightData = await brightRes.json();
+
+        if (brightData.weather && brightData.weather.length > 0) {
+          const hours = brightData.weather.slice(0, 24);
+          const times = hours.map(h => h.timestamp);
+          const temps = hours.map(h => h.temperature);
+          const icons = hours.map(h => h.icon || "");
+          renderHourly("api2Result", times, temps, icons, true);
+        } else {
+          document.getElementById("api2Result").innerText = "Keine BrightSky-Daten 😕";
+        }
+
+      } catch (err) {
+        console.error("Fehler beim Abrufen:", err);
+        document.getElementById("result").innerText = "Fehler beim Laden 😞";
       }
-    );
+    });
   }
 });
 
-/* ============================
-   🌍 Wetter per Koordinaten
-   ============================ */
-async function loadWeatherByCoords(lat, lon) {
-  document.getElementById("result").innerText = "Lade Standort-Wetter...";
-
-  try {
-    const reverse = await fetch(
-      `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}`
-    );
-    const loc = await reverse.json();
-
-    document.getElementById("result").innerText = `📍 ${loc.display_name}`;
-
-    getWeatherFromAPIs(lat, lon);
-
-  } catch (err) {
-    console.error(err);
-    document.getElementById("result").innerText = "Fehler beim Standort-Wetter.";
-  }
-}
-
-/* ============================
-   🔍 Wetter per Stadt
-   ============================ */
 async function getWeather() {
   const city = document.getElementById("cityInput").value.trim();
-  if (!city) return alert("Bitte gib einen Ort ein!");
+  if (!city) {
+    alert("Bitte gib einen Ort ein!");
+    return;
+  }
 
-  document.getElementById("result").innerText = `Suche nach ${city}...`;
+  document.getElementById("result").innerText = ` Suche Wetter für ${city}...`;
 
   try {
-    const geoRes = await fetch(
-      `https://nominatim.openstreetmap.org/search?format=json&q=${city}`
-    );
+    const geoRes = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${city}`);
     const geoData = await geoRes.json();
-
     if (!geoData[0]) {
-      document.getElementById("result").innerText = "Ort nicht gefunden.";
+      document.getElementById("result").innerText = "Ort nicht gefunden ";
       return;
     }
 
     const lat = geoData[0].lat;
     const lon = geoData[0].lon;
+    document.getElementById("result").innerText = ` ${geoData[0].display_name}`;
 
-    document.getElementById("result").innerText = geoData[0].display_name;
-
-    getWeatherFromAPIs(lat, lon);
-
-  } catch {
-    document.getElementById("result").innerText = "Fehler beim Laden.";
-  }
-}
-
-/* ============================
-   📦 APIs laden
-   ============================ */
-async function getWeatherFromAPIs(lat, lon) {
-  /* -------- Open Meteo -------- */
-  try {
     const meteoRes = await fetch(
       `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=temperature_2m,weathercode&timezone=auto`
     );
     const meteoData = await meteoRes.json();
 
-    const hours = meteoData.hourly.time.slice(0, 24);
-    const temps = meteoData.hourly.temperature_2m.slice(0, 24);
-    const codes = meteoData.hourly.weathercode.slice(0, 24);
+    if (meteoData.hourly && meteoData.hourly.temperature_2m) {
+      const hours = meteoData.hourly.time.slice(0, 24);
+      const temps = meteoData.hourly.temperature_2m.slice(0, 24);
+      const codes = meteoData.hourly.weathercode.slice(0, 24);
+      renderHourly("api1Result", hours, temps, codes);
+    } else {
+      document.getElementById("api1Result").innerText = "Keine Daten von Open-Meteo 😕";
+    }
 
-    renderHourly("api1Result", hours, temps, codes);
+    const brightUrl = `https://api.brightsky.dev/weather?lat=${lat}&lon=${lon}&date=${new Date().toISOString().split("T")[0]}`;
+    const brightRes = await fetch(brightUrl);
+    const brightData = await brightRes.json();
 
-  } catch {
-    document.getElementById("api1Result").innerText = "Open Meteo Fehler.";
-  }
+    if (brightData.weather && brightData.weather.length > 0) {
+      const hours = brightData.weather.slice(0, 24);
+      const times = hours.map(h => h.timestamp);
+      const temps = hours.map(h => h.temperature);
+      const icons = hours.map(h => h.icon || "");
+      renderHourly("api2Result", times, temps, icons, true);
+    } else {
+      document.getElementById("api2Result").innerText = "Keine BrightSky-Daten 😕";
+    }
 
-  /* -------- BrightSky -------- */
-  try {
-    const brightUrl = `https://api.brightsky.dev/weather?lat=${lat}&lon=${lon}&date=${new Date()
-      .toISOString()
-      .split("T")[0]}`;
-    const res = await fetch(brightUrl);
-    const data = await res.json();
-
-    const hours = data.weather.slice(0, 24);
-    const times = hours.map((h) => h.timestamp);
-    const temps = hours.map((h) => h.temperature);
-    const icons = hours.map((h) => h.icon);
-
-    renderHourly("api2Result", times, temps, icons, true);
-
-  } catch {
-    document.getElementById("api2Result").innerText = "BrightSky Fehler.";
+  } catch (err) {
+    console.error("Fehler beim Abrufen:", err);
+    document.getElementById("result").innerText = "Fehler beim Laden 😞";
   }
 }
 
-/* ============================
-   🕒 Stunden Anzeige
-   ============================ */
+// restlicher Code bleibt unverändert (renderHourly, enableSmoothDragScroll, updateView, toggleMode etc.)
+
 function renderHourly(containerId, times, temps, weatherCodes = [], useIcons = false) {
   const container = document.getElementById(containerId);
-  container.innerHTML = "";
+  container.classList.add("hourly");
+  container.innerHTML = "";  // <--- LILA STREIFEN ENTFERNT
 
-  times.forEach((t, i) => {
-    const d = new Date(t);
-    const hour = d.getHours().toString().padStart(2, "0");
+  const baseCount = 24;
+  const hours = times.slice(0, baseCount);
+  const temps24 = temps.slice(0, baseCount);
+  const codes24 = weatherCodes.slice(0, baseCount);
+  const allTimes = [...hours, ...hours];
+  const allTemps = [...temps24, ...temps24];
+  const allCodes = [...codes24, ...codes24];
 
+  allTimes.forEach((time, i) => {
+    const date = new Date(time);
+    const hour = date.getHours().toString().padStart(2, "0");
+    const temp = allTemps[i]?.toFixed(1) ?? "-";
     let icon = "☀️";
-    const code = weatherCodes[i];
 
     if (!useIcons) {
+      const code = allCodes[i];
       if ([0].includes(code)) icon = "☀️";
       else if ([1, 2].includes(code)) icon = "🌤️";
       else if ([3].includes(code)) icon = "☁️";
+      else if ([45, 48].includes(code)) icon = "🌫️";
       else if ([51, 61, 80].includes(code)) icon = "🌦️";
       else if ([63, 65, 81, 82].includes(code)) icon = "🌧️";
-      else if ([71, 73, 75].includes(code)) icon = "❄️";
+      else if ([71, 73, 75, 77, 85, 86].includes(code)) icon = "❄️";
+      else icon = "🌡️";
     } else {
-      if (code.includes("cloud")) icon = "☁️";
+      const code = allCodes[i] || "";
+      if (code.includes("cloudy")) icon = "☁️";
       else if (code.includes("rain")) icon = "🌧️";
       else if (code.includes("clear")) icon = "☀️";
+      else icon = "🌦️";
     }
 
     const div = document.createElement("div");
     div.className = "hour";
-
     div.innerHTML = `
-      <div class="time">${hour}:00</div>
-      <div class="icon" style="font-size: 45px;">${icon}</div>
-      <div class="temp">${temps[i]}°C</div>
-      <div class="rain">🌧️ 0mm</div>
-    `;
+    <div class="time">${hour}:00</div>
+    ${icon}
+    <div class="temp">${temp}°C</div>
+    <div class="rain">🌧️ 0mm</div>
+`;
 
     container.appendChild(div);
   });
+
+  container.style.userSelect = "none";
+  enableSmoothDragScroll(container);
+
+  container.addEventListener("scroll", () => {
+    const half = container.scrollWidth / 2;
+    if (container.scrollLeft >= half) container.scrollLeft -= half;
+    else if (container.scrollLeft <= 0) container.scrollLeft += half;
+  });
+
+  container.scrollLeft = container.scrollWidth / 4;
 }
 
-/* ============================
-   👉 Box Slide Buttons
-   ============================ */
+function enableSmoothDragScroll(container) {
+  let isDown = false;
+  let startX, scrollLeft;
+
+  const startDrag = (pageX) => {
+    isDown = true;
+    container.classList.add("dragging");
+    startX = pageX - container.offsetLeft;
+    scrollLeft = container.scrollLeft;
+  };
+
+  const endDrag = () => {
+    isDown = false;
+    container.classList.remove("dragging");
+  };
+
+  const moveDrag = (pageX) => {
+    if (!isDown) return;
+    const x = pageX - container.offsetLeft;
+    const walk = (x - startX);
+    container.scrollLeft = scrollLeft - walk;
+  };
+
+  container.addEventListener("mousedown", (e) => startDrag(e.pageX));
+  container.addEventListener("mousemove", (e) => moveDrag(e.pageX));
+  window.addEventListener("mouseup", endDrag);
+
+  container.addEventListener("touchstart", (e) => startDrag(e.touches[0].pageX));
+  container.addEventListener("touchmove", (e) => moveDrag(e.touches[0].pageX));
+  container.addEventListener("touchend", endDrag);
+}
+
 function updateView() {
   const boxWidth = boxes[0].offsetWidth + 30;
-  track.style.transform = `translateX(${-currentIndex * boxWidth}px)`;
+  const offset = -currentIndex * boxWidth;
+  track.style.transform = `translateX(${offset}px)`;
 }
 
 document.getElementById("nextBtn").addEventListener("click", () => {
-  if (currentIndex < boxes.length - 1) currentIndex++;
-  updateView();
+  if (currentIndex < boxes.length - 1) {
+    currentIndex++;
+    updateView();
+  }
 });
 
 document.getElementById("prevBtn").addEventListener("click", () => {
-  if (currentIndex > 0) currentIndex--;
-  updateView();
+  if (currentIndex > 0) {
+    currentIndex--;
+    updateView();
+  }
 });
 
-/* ============================
-   🌗 Dark Mode
-   ============================ */
+window.addEventListener("load", updateView);
+
+document.getElementById("cityInput").addEventListener("keypress", (e) => {
+  if (e.key === "Enter") document.getElementById("searchBtn").click();
+});
+
 function toggleMode() {
   document.body.classList.toggle("dark-mode");
   const isDark = document.body.classList.contains("dark-mode");
-  document.getElementById("modeToggle").innerText = isDark
-    ? " Light Mode"
-    : " Dark Mode";
+  document.getElementById("modeToggle").innerText = isDark ? " Light Mode" : " Dark Mode";
 }
